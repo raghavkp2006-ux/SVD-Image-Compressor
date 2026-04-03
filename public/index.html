@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SVD Image Compressor</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f0f1a;
+      --surface: rgba(255,255,255,0.05);
+      --surface-hover: rgba(255,255,255,0.08);
+      --border: rgba(255,255,255,0.1);
+      --text: #e4e4ef;
+      --text-muted: #8888a0;
+      --accent: #7c6aef;
+      --accent-light: #9d8ff5;
+      --accent-glow: rgba(124,106,239,0.3);
+      --success: #4ade80;
+      --error: #f87171;
+      --radius: 16px;
+      --radius-sm: 10px;
+    }
+    [data-theme="light"] {
+      --bg: #f4f4f8;
+      --surface: rgba(255,255,255,0.7);
+      --surface-hover: rgba(255,255,255,0.85);
+      --border: rgba(0,0,0,0.1);
+      --text: #1a1a2e;
+      --text-muted: #6b6b80;
+      --accent: #6c5ce7;
+      --accent-light: #7f71ea;
+      --accent-glow: rgba(108,92,231,0.25);
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      transition: background .3s, color .3s;
+    }
+
+    .container { max-width: 1200px; margin: 0 auto; padding: 24px 20px; }
+
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 32px; padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    header h1 { font-size: 1.5rem; font-weight: 700; }
+    header h1 span { color: var(--accent); }
+
+    .theme-toggle {
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--text); padding: 8px 14px; border-radius: var(--radius-sm);
+      cursor: pointer; font-size: .85rem; transition: background .2s;
+    }
+    .theme-toggle:hover { background: var(--surface-hover); }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 24px;
+      backdrop-filter: blur(20px); margin-bottom: 24px;
+    }
+    .card h2 { font-size: 1.1rem; margin-bottom: 16px; font-weight: 600; }
+
+    /* Upload area */
+    .upload-area {
+      border: 2px dashed var(--border); border-radius: var(--radius);
+      padding: 48px 24px; text-align: center; cursor: pointer;
+      transition: border-color .2s, background .2s;
+    }
+    .upload-area:hover, .upload-area.dragover {
+      border-color: var(--accent); background: var(--accent-glow);
+    }
+    .upload-area p { color: var(--text-muted); margin-top: 8px; font-size: .9rem; }
+    .upload-icon { font-size: 2.5rem; margin-bottom: 8px; }
+
+    /* Controls */
+    .controls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 600px) { .controls-grid { grid-template-columns: 1fr; } }
+
+    .control-group label {
+      display: block; font-size: .85rem; color: var(--text-muted);
+      margin-bottom: 6px; font-weight: 500;
+    }
+    .control-group select, .control-group input[type="range"] {
+      width: 100%; padding: 8px 12px; background: var(--bg);
+      border: 1px solid var(--border); border-radius: var(--radius-sm);
+      color: var(--text); font-size: .9rem;
+    }
+    .control-group input[type="range"] {
+      -webkit-appearance: none; height: 6px; padding: 0; cursor: pointer;
+      background: var(--border); border: none; border-radius: 3px;
+    }
+    .control-group input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 18px; height: 18px;
+      background: var(--accent); border-radius: 50%; cursor: pointer;
+    }
+    .range-value {
+      display: inline-block; font-weight: 600; color: var(--accent);
+      font-size: .9rem; margin-left: 8px;
+    }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 12px 28px; border: none; border-radius: var(--radius-sm);
+      font-size: .95rem; font-weight: 600; cursor: pointer;
+      transition: transform .15s, box-shadow .15s;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary {
+      background: var(--accent); color: #fff;
+      box-shadow: 0 4px 20px var(--accent-glow);
+    }
+    .btn-primary:hover { background: var(--accent-light); }
+    .btn-primary:disabled { opacity: .5; cursor: not-allowed; }
+    .btn-secondary {
+      background: var(--surface); color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-row { display: flex; gap: 12px; margin-top: 20px; flex-wrap: wrap; }
+
+    /* Metrics */
+    .metrics-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+    }
+    .metric-card {
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 16px; text-align: center;
+    }
+    .metric-card .value {
+      font-size: 1.4rem; font-weight: 700; color: var(--accent);
+    }
+    .metric-card .label {
+      font-size: .75rem; color: var(--text-muted); margin-top: 4px;
+      text-transform: uppercase; letter-spacing: .5px;
+    }
+
+    /* Image comparison */
+    .comparison-container {
+      position: relative; width: 100%; overflow: hidden;
+      border-radius: var(--radius-sm); background: #000;
+      user-select: none; cursor: col-resize;
+    }
+    .comparison-container img {
+      display: block; width: 100%; height: auto;
+    }
+    .comparison-overlay {
+      position: absolute; top: 0; left: 0; height: 100%;
+      overflow: hidden;
+    }
+    .comparison-overlay img { display: block; height: 100%; width: auto; min-width: 100%; }
+    .comparison-slider {
+      position: absolute; top: 0; width: 3px; height: 100%;
+      background: var(--accent); cursor: col-resize; z-index: 10;
+    }
+    .comparison-slider::after {
+      content: ''; position: absolute; top: 50%; left: 50%;
+      transform: translate(-50%, -50%); width: 36px; height: 36px;
+      background: var(--accent); border-radius: 50%;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+    }
+    .comparison-labels {
+      display: flex; justify-content: space-between; padding: 8px 0;
+      font-size: .8rem; color: var(--text-muted);
+    }
+
+    /* Charts */
+    .charts-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 20px;
+    }
+    @media (max-width: 768px) { .charts-grid { grid-template-columns: 1fr; } }
+    .chart-wrapper {
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 16px;
+    }
+    .chart-wrapper h3 {
+      font-size: .85rem; color: var(--text-muted); margin-bottom: 12px;
+    }
+
+    /* Progress */
+    .progress-overlay {
+      display: none; position: fixed; inset: 0;
+      background: rgba(0,0,0,0.6); z-index: 1000;
+      align-items: center; justify-content: center;
+    }
+    .progress-overlay.active { display: flex; }
+    .progress-box {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 40px; text-align: center;
+      backdrop-filter: blur(20px);
+    }
+    .spinner {
+      width: 40px; height: 40px; border: 3px solid var(--border);
+      border-top-color: var(--accent); border-radius: 50%;
+      animation: spin 1s linear infinite; margin: 0 auto 16px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1><span>SVD</span> Image Compressor</h1>
+      <button class="theme-toggle" onclick="toggleTheme()">Toggle Theme</button>
+    </header>
+
+    <!-- Upload -->
+    <div class="card">
+      <h2>Upload Image</h2>
+      <div class="upload-area" id="uploadArea">
+        <div class="upload-icon">&#128247;</div>
+        <strong>Drop an image here or click to browse</strong>
+        <p>Supports PNG, JPG, WEBP (max 16 MB)</p>
+        <input type="file" id="fileInput" accept="image/*" style="display:none">
+      </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="card" id="controlsCard" style="display:none">
+      <h2>Compression Settings</h2>
+      <div class="controls-grid">
+        <div class="control-group">
+          <label for="modeSelect">Compression Mode</label>
+          <select id="modeSelect">
+            <option value="basic">Basic SVD (manual k)</option>
+            <option value="adaptive">Adaptive SVD (energy %)</option>
+          </select>
+        </div>
+        <div class="control-group" id="kGroup">
+          <label>Singular Values (k): <span class="range-value" id="kValue">50</span></label>
+          <input type="range" id="kSlider" min="1" max="200" value="50">
+        </div>
+        <div class="control-group hidden" id="energyGroup">
+          <label>Energy Retention: <span class="range-value" id="energyValue">95%</span></label>
+          <input type="range" id="energySlider" min="50" max="100" value="95" step="0.5">
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="compressBtn" onclick="compressImage()">Compress</button>
+        <button class="btn btn-secondary hidden" id="downloadBtn" onclick="downloadImage()">Download Result</button>
+      </div>
+    </div>
+
+    <!-- Metrics -->
+    <div class="card hidden" id="metricsCard">
+      <h2>Compression Metrics</h2>
+      <div class="metrics-grid">
+        <div class="metric-card"><div class="value" id="metricMSE">-</div><div class="label">MSE</div></div>
+        <div class="metric-card"><div class="value" id="metricPSNR">-</div><div class="label">PSNR (dB)</div></div>
+        <div class="metric-card"><div class="value" id="metricSSIM">-</div><div class="label">SSIM</div></div>
+        <div class="metric-card"><div class="value" id="metricCR">-</div><div class="label">Compression Ratio</div></div>
+        <div class="metric-card"><div class="value" id="metricK">-</div><div class="label">k Used</div></div>
+        <div class="metric-card"><div class="value" id="metricSize">-</div><div class="label">Image Size</div></div>
+      </div>
+    </div>
+
+    <!-- Comparison -->
+    <div class="card hidden" id="comparisonCard">
+      <h2>Before / After</h2>
+      <div class="comparison-container" id="comparisonContainer">
+        <img id="compressedImg" src="" alt="Compressed">
+        <div class="comparison-overlay" id="comparisonOverlay">
+          <img id="originalImg" src="" alt="Original">
+        </div>
+        <div class="comparison-slider" id="comparisonSlider"></div>
+      </div>
+      <div class="comparison-labels">
+        <span>Original</span><span>Compressed</span>
+      </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="card hidden" id="chartsCard">
+      <h2>Analysis</h2>
+      <div class="charts-grid">
+        <div class="chart-wrapper">
+          <h3>Singular Value Decay</h3>
+          <canvas id="svChart"></canvas>
+        </div>
+        <div class="chart-wrapper">
+          <h3>Cumulative Energy</h3>
+          <canvas id="energyChart"></canvas>
+        </div>
+        <div class="chart-wrapper">
+          <h3>PSNR vs k</h3>
+          <canvas id="psnrChart"></canvas>
+        </div>
+        <div class="chart-wrapper">
+          <h3>SSIM vs k</h3>
+          <canvas id="ssimChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Progress overlay -->
+  <div class="progress-overlay" id="progressOverlay">
+    <div class="progress-box">
+      <div class="spinner"></div>
+      <p id="progressText">Compressing image...</p>
+    </div>
+  </div>
+
+  <script>
+    /* ── Theme ─────────────────────────────────────────── */
+    function toggleTheme() {
+      const t = document.documentElement.dataset.theme === 'light' ? '' : 'light';
+      document.documentElement.dataset.theme = t;
+      localStorage.setItem('theme', t);
+    }
+    (function() {
+      const saved = localStorage.getItem('theme');
+      if (saved) document.documentElement.dataset.theme = saved;
+    })();
+
+    /* ── State ─────────────────────────────────────────── */
+    let originalArray = null; // Float64 [h][w][3]
+    let compressedDataURL = null;
+    let imgWidth = 0, imgHeight = 0;
+
+    /* ── Upload ────────────────────────────────────────── */
+    const uploadArea = document.getElementById('uploadArea');
+    const fileInput = document.getElementById('fileInput');
+
+    uploadArea.addEventListener('click', () => fileInput.click());
+    uploadArea.addEventListener('dragover', e => { e.preventDefault(); uploadArea.classList.add('dragover'); });
+    uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('dragover'));
+    uploadArea.addEventListener('drop', e => {
+      e.preventDefault(); uploadArea.classList.remove('dragover');
+      if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener('change', () => { if (fileInput.files.length) handleFile(fileInput.files[0]); });
+
+    function handleFile(file) {
+      if (!file.type.startsWith('image/')) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        const img = new Image();
+        img.onload = () => loadImage(img);
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function loadImage(img) {
+      const maxDim = 800;
+      let w = img.width, h = img.height;
+      if (Math.max(w, h) > maxDim) {
+        const r = maxDim / Math.max(w, h);
+        w = Math.round(w * r); h = Math.round(h * r);
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      const imageData = ctx.getImageData(0, 0, w, h);
+
+      imgWidth = w; imgHeight = h;
+      originalArray = new Float64Array(h * w * 3);
+      for (let i = 0; i < h * w; i++) {
+        originalArray[i * 3]     = imageData.data[i * 4];
+        originalArray[i * 3 + 1] = imageData.data[i * 4 + 1];
+        originalArray[i * 3 + 2] = imageData.data[i * 4 + 2];
+      }
+
+      // Update max k
+      const maxK = Math.min(w, h);
+      document.getElementById('kSlider').max = maxK;
+      if (parseInt(document.getElementById('kSlider').value) > maxK) {
+        document.getElementById('kSlider').value = Math.min(50, maxK);
+        document.getElementById('kValue').textContent = document.getElementById('kSlider').value;
+      }
+
+      uploadArea.innerHTML = '<div class="upload-icon">&#9989;</div><strong>Image loaded (' + w + ' x ' + h + ')</strong><p>Click to upload a different image</p>';
+      document.getElementById('controlsCard').style.display = '';
+    }
+
+    /* ── Controls ──────────────────────────────────────── */
+    document.getElementById('modeSelect').addEventListener('change', e => {
+      document.getElementById('kGroup').classList.toggle('hidden', e.target.value === 'adaptive');
+      document.getElementById('energyGroup').classList.toggle('hidden', e.target.value !== 'adaptive');
+    });
+    document.getElementById('kSlider').addEventListener('input', e => {
+      document.getElementById('kValue').textContent = e.target.value;
+    });
+    document.getElementById('energySlider').addEventListener('input', e => {
+      document.getElementById('energyValue').textContent = e.target.value + '%';
+    });
+
+    /* ── SVD (compact, Golub-Kahan bidiagonalization one-sided Jacobi) ── */
+    // We use a power-iteration based thin SVD suitable for image-sized matrices.
+    // For performance we process each channel independently.
+
+    function getChannel(arr, w, h, c) {
+      const ch = new Float64Array(h * w);
+      for (let i = 0; i < h * w; i++) ch[i] = arr[i * 3 + c];
+      return ch; // stored row-major [h][w]
+    }
+
+    // Thin SVD via repeated power iteration (extract top-k singular triplets)
+    function thinSVD(matrix, rows, cols, k) {
+      k = Math.min(k, rows, cols);
+      const U = new Float64Array(rows * k);
+      const S = new Float64Array(k);
+      const Vt = new Float64Array(k * cols);
+
+      // Work on a copy so we can deflate
+      const A = new Float64Array(matrix);
+
+      for (let i = 0; i < k; i++) {
+        // Power iteration to find dominant singular triplet
+        let v = new Float64Array(cols);
+        for (let j = 0; j < cols; j++) v[j] = Math.random() - 0.5;
+        // normalize v
+        let norm = Math.sqrt(v.reduce((s, x) => s + x * x, 0));
+        for (let j = 0; j < cols; j++) v[j] /= norm;
+
+        let u = new Float64Array(rows);
+        let sigma = 0;
+
+        for (let iter = 0; iter < 30; iter++) {
+          // u = A * v
+          for (let r = 0; r < rows; r++) {
+            let s = 0;
+            const off = r * cols;
+            for (let c = 0; c < cols; c++) s += A[off + c] * v[c];
+            u[r] = s;
+          }
+          // sigma = ||u||
+          sigma = Math.sqrt(u.reduce((s, x) => s + x * x, 0));
+          if (sigma < 1e-10) break;
+          for (let r = 0; r < rows; r++) u[r] /= sigma;
+
+          // v = A^T * u
+          for (let c = 0; c < cols; c++) {
+            let s = 0;
+            for (let r = 0; r < rows; r++) s += A[r * cols + c] * u[r];
+            v[c] = s;
+          }
+          norm = Math.sqrt(v.reduce((s, x) => s + x * x, 0));
+          if (norm < 1e-10) break;
+          for (let c = 0; c < cols; c++) v[c] /= norm;
+        }
+
+        S[i] = sigma;
+        for (let r = 0; r < rows; r++) U[r * k + i] = u[r];
+        for (let c = 0; c < cols; c++) Vt[i * cols + c] = v[c];
+
+        // Deflate: A = A - sigma * u * v^T
+        for (let r = 0; r < rows; r++) {
+          const off = r * cols;
+          const uVal = sigma * u[r];
+          for (let c = 0; c < cols; c++) {
+            A[off + c] -= uVal * v[c];
+          }
+        }
+      }
+
+      return { U, S, Vt, k };
+    }
+
+    // Full SVD (enough singular values for analysis) — returns all singular values
+    function fullSingularValues(matrix, rows, cols) {
+      const maxK = Math.min(rows, cols, 100); // cap for performance
+      const { S } = thinSVD(matrix, rows, cols, maxK);
+      return S;
+    }
+
+    function reconstructChannel(U, S, Vt, rows, cols, k) {
+      const result = new Float64Array(rows * cols);
+      for (let i = 0; i < k; i++) {
+        const si = S[i];
+        for (let r = 0; r < rows; r++) {
+          const uVal = U[r * k + i] * si;
+          const off = r * cols;
+          const vtOff = i * cols;
+          for (let c = 0; c < cols; c++) {
+            result[off + c] += uVal * Vt[vtOff + c];
+          }
+        }
+      }
+      return result;
+    }
+
+    /* ── Metrics ───────────────────────────────────────── */
+    function computeMSE(orig, comp) {
+      let sum = 0;
+      for (let i = 0; i < orig.length; i++) {
+        const d = orig[i] - comp[i];
+        sum += d * d;
+      }
+      return sum / orig.length;
+    }
+
+    function computePSNR(mse) {
+      if (mse === 0) return Infinity;
+      return 10 * Math.log10(255 * 255 / mse);
+    }
+
+    function computeSSIMChannel(orig, comp) {
+      const n = orig.length;
+      let mx = 0, my = 0;
+      for (let i = 0; i < n; i++) { mx += orig[i]; my += comp[i]; }
+      mx /= n; my /= n;
+      let sx2 = 0, sy2 = 0, sxy = 0;
+      for (let i = 0; i < n; i++) {
+        const dx = orig[i] - mx, dy = comp[i] - my;
+        sx2 += dx * dx; sy2 += dy * dy; sxy += dx * dy;
+      }
+      sx2 /= n; sy2 /= n; sxy /= n;
+      const C1 = (0.01 * 255) ** 2, C2 = (0.03 * 255) ** 2;
+      return ((2 * mx * my + C1) * (2 * sxy + C2)) /
+             ((mx * mx + my * my + C1) * (sx2 + sy2 + C2));
+    }
+
+    function compressionRatio(h, w, channels, k) {
+      const orig = h * w * channels;
+      const comp = channels * k * (h + w + 1);
+      return comp > 0 ? orig / comp : 0;
+    }
+
+    /* ── Compress ──────────────────────────────────────── */
+    async function compressImage() {
+      if (!originalArray) return;
+
+      const overlay = document.getElementById('progressOverlay');
+      overlay.classList.add('active');
+
+      // Yield to render the overlay
+      await new Promise(r => setTimeout(r, 50));
+
+      const mode = document.getElementById('modeSelect').value;
+      const kParam = parseInt(document.getElementById('kSlider').value);
+      const energyParam = parseFloat(document.getElementById('energySlider').value);
+      const h = imgHeight, w = imgWidth;
+      const maxK = Math.min(h, w);
+
+      try {
+        const channels = [getChannel(originalArray, w, h, 0),
+                          getChannel(originalArray, w, h, 1),
+                          getChannel(originalArray, w, h, 2)];
+
+        // Compute full singular values for charts (top 100)
+        document.getElementById('progressText').textContent = 'Computing singular values...';
+        await new Promise(r => setTimeout(r, 10));
+
+        const svData = {};
+        const energyCurves = {};
+        const chNames = ['red', 'green', 'blue'];
+
+        for (let c = 0; c < 3; c++) {
+          const sv = fullSingularValues(channels[c], h, w);
+          svData[chNames[c]] = Array.from(sv);
+          // Energy curve
+          let total = 0;
+          for (let i = 0; i < sv.length; i++) total += sv[i] * sv[i];
+          let cum = 0;
+          const curve = [];
+          for (let i = 0; i < sv.length; i++) {
+            cum += sv[i] * sv[i];
+            curve.push(cum / total * 100);
+          }
+          energyCurves[chNames[c]] = curve;
+        }
+
+        // Determine k per channel
+        let kValues = [];
+        if (mode === 'adaptive') {
+          // For adaptive, we need full SVD to find k per channel
+          for (let c = 0; c < 3; c++) {
+            const sv = svData[chNames[c]];
+            let total = 0;
+            for (let i = 0; i < sv.length; i++) total += sv[i] * sv[i];
+            const threshold = (energyParam / 100) * total;
+            let cum = 0, k = 1;
+            for (let i = 0; i < sv.length; i++) {
+              cum += sv[i] * sv[i];
+              if (cum >= threshold) { k = i + 1; break; }
+              k = i + 1;
+            }
+            kValues.push(Math.min(k, maxK));
+          }
+        } else {
+          const k = Math.min(kParam, maxK);
+          kValues = [k, k, k];
+        }
+
+        const usedK = Math.max(...kValues);
+
+        // Now perform actual SVD compression per channel
+        document.getElementById('progressText').textContent = 'Compressing channels...';
+        await new Promise(r => setTimeout(r, 10));
+
+        const compressedChannels = [];
+        for (let c = 0; c < 3; c++) {
+          const k = kValues[c];
+          const { U, S, Vt } = thinSVD(channels[c], h, w, k);
+          compressedChannels.push(reconstructChannel(U, S, Vt, h, w, k));
+        }
+
+        // Build compressed image
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        const imgData = ctx.createImageData(w, h);
+        for (let i = 0; i < h * w; i++) {
+          imgData.data[i * 4]     = Math.max(0, Math.min(255, Math.round(compressedChannels[0][i])));
+          imgData.data[i * 4 + 1] = Math.max(0, Math.min(255, Math.round(compressedChannels[1][i])));
+          imgData.data[i * 4 + 2] = Math.max(0, Math.min(255, Math.round(compressedChannels[2][i])));
+          imgData.data[i * 4 + 3] = 255;
+        }
+        ctx.putImageData(imgData, 0, 0);
+        compressedDataURL = canvas.toDataURL('image/png');
+
+        // Original data URL
+        const origCanvas = document.createElement('canvas');
+        origCanvas.width = w; origCanvas.height = h;
+        const origCtx = origCanvas.getContext('2d');
+        const origImgData = origCtx.createImageData(w, h);
+        for (let i = 0; i < h * w; i++) {
+          origImgData.data[i * 4]     = originalArray[i * 3];
+          origImgData.data[i * 4 + 1] = originalArray[i * 3 + 1];
+          origImgData.data[i * 4 + 2] = originalArray[i * 3 + 2];
+          origImgData.data[i * 4 + 3] = 255;
+        }
+        origCtx.putImageData(origImgData, 0, 0);
+        const origDataURL = origCanvas.toDataURL('image/png');
+
+        // Compute metrics
+        const compFlat = new Float64Array(h * w * 3);
+        for (let i = 0; i < h * w; i++) {
+          compFlat[i * 3]     = compressedChannels[0][i];
+          compFlat[i * 3 + 1] = compressedChannels[1][i];
+          compFlat[i * 3 + 2] = compressedChannels[2][i];
+        }
+
+        const mse = computeMSE(originalArray, compFlat);
+        const psnr = computePSNR(mse);
+        let ssimSum = 0;
+        for (let c = 0; c < 3; c++) {
+          ssimSum += computeSSIMChannel(channels[c], compressedChannels[c]);
+        }
+        const ssim = ssimSum / 3;
+        const cr = compressionRatio(h, w, 3, usedK);
+
+        // Update metrics
+        document.getElementById('metricMSE').textContent = mse.toFixed(2);
+        document.getElementById('metricPSNR').textContent = psnr === Infinity ? 'Inf' : psnr.toFixed(2);
+        document.getElementById('metricSSIM').textContent = ssim.toFixed(4);
+        document.getElementById('metricCR').textContent = cr.toFixed(2) + 'x';
+        document.getElementById('metricK').textContent = usedK;
+        document.getElementById('metricSize').textContent = w + ' x ' + h;
+
+        // Show sections
+        document.getElementById('metricsCard').classList.remove('hidden');
+        document.getElementById('comparisonCard').classList.remove('hidden');
+        document.getElementById('chartsCard').classList.remove('hidden');
+        document.getElementById('downloadBtn').classList.remove('hidden');
+
+        // Comparison images
+        document.getElementById('originalImg').src = origDataURL;
+        document.getElementById('compressedImg').src = compressedDataURL;
+        initComparison();
+
+        // Comparison data for different k values
+        document.getElementById('progressText').textContent = 'Building comparison charts...';
+        await new Promise(r => setTimeout(r, 10));
+
+        const compKs = [5, 10, 20, 50, 100].filter(k => k <= maxK);
+        if (150 <= maxK && !compKs.includes(150)) compKs.push(150);
+        if (200 <= maxK && !compKs.includes(200)) compKs.push(200);
+        compKs.sort((a, b) => a - b);
+
+        const compData = [];
+        for (const ck of compKs) {
+          // Quick compress for metrics only (use channel 0 as proxy for speed, then do all 3)
+          let cMse = 0, cSsim = 0;
+          for (let c = 0; c < 3; c++) {
+            const { U, S, Vt } = thinSVD(channels[c], h, w, ck);
+            const rec = reconstructChannel(U, S, Vt, h, w, ck);
+            cMse += computeMSE(channels[c], rec);
+            cSsim += computeSSIMChannel(channels[c], rec);
+          }
+          cMse /= 3; cSsim /= 3;
+          compData.push({
+            k: ck,
+            psnr: computePSNR(cMse),
+            ssim: cSsim,
+            mse: cMse,
+            cr: compressionRatio(h, w, 3, ck)
+          });
+        }
+
+        // Render charts
+        renderCharts(svData, energyCurves, compData);
+
+      } catch (err) {
+        console.error(err);
+        alert('Compression failed: ' + err.message);
+      } finally {
+        overlay.classList.remove('active');
+      }
+    }
+
+    /* ── Image Comparison Slider ───────────────────────── */
+    function initComparison() {
+      const container = document.getElementById('comparisonContainer');
+      const overlay = document.getElementById('comparisonOverlay');
+      const slider = document.getElementById('comparisonSlider');
+      let dragging = false;
+
+      function update(x) {
+        const rect = container.getBoundingClientRect();
+        let pos = Math.max(0, Math.min(x - rect.left, rect.width));
+        const pct = (pos / rect.width) * 100;
+        overlay.style.width = pct + '%';
+        slider.style.left = pct + '%';
+      }
+
+      // Init at 50%
+      setTimeout(() => {
+        const rect = container.getBoundingClientRect();
+        update(rect.left + rect.width / 2);
+      }, 100);
+
+      container.addEventListener('mousedown', e => { dragging = true; update(e.clientX); });
+      window.addEventListener('mousemove', e => { if (dragging) update(e.clientX); });
+      window.addEventListener('mouseup', () => dragging = false);
+      container.addEventListener('touchstart', e => { dragging = true; update(e.touches[0].clientX); });
+      window.addEventListener('touchmove', e => { if (dragging) update(e.touches[0].clientX); });
+      window.addEventListener('touchend', () => dragging = false);
+    }
+
+    /* ── Download ──────────────────────────────────────── */
+    function downloadImage() {
+      if (!compressedDataURL) return;
+      const a = document.createElement('a');
+      a.href = compressedDataURL;
+      a.download = 'svd_compressed.png';
+      a.click();
+    }
+
+    /* ── Charts ────────────────────────────────────────── */
+    let charts = {};
+    function destroyCharts() {
+      Object.values(charts).forEach(c => c.destroy());
+      charts = {};
+    }
+
+    function chartColor(theme) {
+      return {
+        gridColor: theme === 'light' ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)',
+        tickColor: theme === 'light' ? '#6b6b80' : '#8888a0'
+      };
+    }
+
+    function renderCharts(svData, energyCurves, compData) {
+      destroyCharts();
+      const theme = document.documentElement.dataset.theme || '';
+      const { gridColor, tickColor } = chartColor(theme);
+      const commonScaleOpts = {
+        grid: { color: gridColor },
+        ticks: { color: tickColor, font: { size: 11 } }
+      };
+
+      const colors = { red: '#ef4444', green: '#22c55e', blue: '#3b82f6' };
+
+      // Singular value decay
+      const svLabels = Array.from({ length: svData.red?.length || svData.gray?.length || 0 }, (_, i) => i + 1);
+      const svDatasets = Object.entries(svData).map(([ch, vals]) => ({
+        label: ch.charAt(0).toUpperCase() + ch.slice(1),
+        data: vals, borderColor: colors[ch] || '#aaa',
+        backgroundColor: 'transparent', borderWidth: 2, pointRadius: 0
+      }));
+      charts.sv = new Chart(document.getElementById('svChart'), {
+        type: 'line',
+        data: { labels: svLabels, datasets: svDatasets },
+        options: {
+          responsive: true, plugins: { legend: { labels: { color: tickColor } } },
+          scales: { x: { ...commonScaleOpts, title: { display: true, text: 'Index', color: tickColor } },
+                    y: { ...commonScaleOpts, title: { display: true, text: 'Singular Value', color: tickColor } } }
+        }
+      });
+
+      // Energy curve
+      const ecLabels = Array.from({ length: energyCurves.red?.length || energyCurves.gray?.length || 0 }, (_, i) => i + 1);
+      const ecDatasets = Object.entries(energyCurves).map(([ch, vals]) => ({
+        label: ch.charAt(0).toUpperCase() + ch.slice(1),
+        data: vals, borderColor: colors[ch] || '#aaa',
+        backgroundColor: 'transparent', borderWidth: 2, pointRadius: 0
+      }));
+      charts.energy = new Chart(document.getElementById('energyChart'), {
+        type: 'line',
+        data: { labels: ecLabels, datasets: ecDatasets },
+        options: {
+          responsive: true, plugins: { legend: { labels: { color: tickColor } } },
+          scales: { x: { ...commonScaleOpts, title: { display: true, text: 'k', color: tickColor } },
+                    y: { ...commonScaleOpts, title: { display: true, text: 'Energy (%)', color: tickColor }, min: 0, max: 100 } }
+        }
+      });
+
+      // PSNR vs k
+      charts.psnr = new Chart(document.getElementById('psnrChart'), {
+        type: 'line',
+        data: {
+          labels: compData.map(d => d.k),
+          datasets: [{
+            label: 'PSNR', data: compData.map(d => d.psnr),
+            borderColor: '#7c6aef', backgroundColor: 'rgba(124,106,239,0.1)',
+            borderWidth: 2, fill: true, tension: 0.3
+          }]
+        },
+        options: {
+          responsive: true, plugins: { legend: { labels: { color: tickColor } } },
+          scales: { x: { ...commonScaleOpts, title: { display: true, text: 'k', color: tickColor } },
+                    y: { ...commonScaleOpts, title: { display: true, text: 'PSNR (dB)', color: tickColor } } }
+        }
+      });
+
+      // SSIM vs k
+      charts.ssim = new Chart(document.getElementById('ssimChart'), {
+        type: 'line',
+        data: {
+          labels: compData.map(d => d.k),
+          datasets: [{
+            label: 'SSIM', data: compData.map(d => d.ssim),
+            borderColor: '#4ade80', backgroundColor: 'rgba(74,222,128,0.1)',
+            borderWidth: 2, fill: true, tension: 0.3
+          }]
+        },
+        options: {
+          responsive: true, plugins: { legend: { labels: { color: tickColor } } },
+          scales: { x: { ...commonScaleOpts, title: { display: true, text: 'k', color: tickColor } },
+                    y: { ...commonScaleOpts, title: { display: true, text: 'SSIM', color: tickColor }, min: 0, max: 1 } }
+        }
+      });
+    }
+  </script>
+</body>
+</html>
